@@ -1,46 +1,45 @@
 ---
 name: omachines-vm
-description: Use the existing Omachines Omarchy Linux or Windows VM from the host for guest commands, desktop automation, testing software, transferring artifacts, or checking guest readiness. Use when a task names either VM or asks for work inside an Omachines guest.
+description: Run commands, transfer files or test a desktop inside an existing Omachines Windows or Omarchy VM.
 ---
 
-# Work in an Omachines guest
+# Omachines guests
 
-Run `omachines-agent` on the **host**. Always name `omarchy` or `windows`. For a request to test in the Omarchy VM, the compositor, applications, tool paths and screenshots all belong to that guest.
-
-## Connect
+Run `omachines-agent` on the host. Name the guest explicitly, regardless of the panel selection. Use guest tools, paths and screenshots for guest tests. Host Hyprcu controls only the host.
 
 ```bash
 omachines-agent omarchy status
-omachines-agent omarchy start           # Headless. Returns when a real guest command succeeds.
-omachines-agent omarchy start --desktop # Also waits for the signed-in compositor and Cua.
+omachines-agent omarchy start
 omachines-agent omarchy run 'hostname; id -un; pwd'
+omachines-agent windows start --desktop
+omachines-agent windows run '$env:COMPUTERNAME'
 ```
 
-Use the same commands with `windows` for Windows. `status` is a fresh observation and can succeed while the VM is stopped. `start` is safe to repeat after boot. Start only for work that needs a running guest. Use `stop` after a temporary run if you have authorization to shut it down. Preserve a guest already running for someone else.
+`status` succeeds even for a stopped VM. Start only the requested guest. Use `start` for SSH or `start --desktop` to also wait for a signed-in desktop and Cua. Preserve running guests. Shut down a temporary guest only when authorized.
 
 ## Commands and files
 
-- Pass one single-quoted guest command to `run`. Omarchy uses Bash. Windows uses PowerShell, e.g. `omachines-agent windows run '$env:COMPUTERNAME'`. The wrapper forwards stdin, stdout, stderr and the remote exit code. In PowerShell, use `exit $LASTEXITCODE` to propagate a native program's failure.
-- For multiline Bash, feed a quoted heredoc to `omachines-agent omarchy run 'bash -se'`. Guest SSH inherits the signed-in desktop environment on this setup. For long-running work, start a guest user service with `systemd-run --user` and check its status in a later call.
-- Build in the guest filesystem. Transfer a checkout with `rsync -a ./ omarchy-vm:project/` from its host directory, excluding secrets and host build artifacts as appropriate. Windows has `C:\Work`. Host `~/OmarchyVM` maps to guest `~/Shared`. Host `~/Windows` maps to guest `\\host.lan\Data`. Use a fresh task directory for shared artifacts.
-- The existing pinned SSH aliases also support `scp` and SSH port forwards. For the Omarchy login or update that needs a terminal, use `ssh -t omarchy-vm`. Passwordless sudo is scoped to the Linux guest. Use `omarchy update -y` there for an authorized update.
+Pass one single-quoted command to `run`. For multiline Bash, feed a quoted heredoc to `omachines-agent omarchy run 'bash -se'`. In PowerShell use `exit $LASTEXITCODE` to propagate native failures.
+
+Build in the guest filesystem. The pinned SSH aliases support file transfers and forwarding. Exclude secrets and host build artifacts. Use a fresh shared directory for results.
+
+| Host | Guest |
+| --- | --- |
+| `~/OmarchyVM` | Omarchy `~/Shared` |
+| `~/Windows` | Windows `\\host.lan\Data` |
 
 ## Guest desktop
 
-An existing chat can use the guest even with its VM MCP server disabled. Use the guest Cua bridge supplied by the client if connected, or the following CLI from the host. The host's local Cua tools target the host desktop.
+Use the guest MCP bridge when connected. The host CLI works even with VM MCP disabled.
 
 ```bash
 omachines-agent omarchy cua list_windows '{"app":"foot","session":"my-vm-task"}'
 omachines-agent omarchy run 'cua-driver describe get_window_state'
+omachines-agent omarchy cua end_session '{"session":"my-vm-task"}'
 ```
 
-Use a distinct session label for the task. Repeat it on every tool accepting `session`. Inspect the intended guest window using the returned PID and window ID, then act on a current element token and verify the result. Read the installed cua-driver skill or use the guest tool's `get_guide` for complex interactions. A persistent MCP connection supports workflows needing one transport across calls. End only your own named session with `omachines-agent omarchy cua end_session '{"session":"my-vm-task"}'`.
+Choose a unique session label and reuse it on calls accepting `session`. Verify the guest PID and window ID before acting on current element tokens. End only your own session.
 
-For a Linux full-screen PNG, `omarchy-vm screenshot "$host_output"` takes a **host** output path. The CLI's `cua … --image` takes a **guest** output path. Use an absolute path under the shared task directory to read the file back on the host. On Windows, `--image` can also use a Windows-local path followed by `scp`.
+`omarchy-vm screenshot "$host_output"` takes a host path. CLI `cua … --image` takes a guest path. Use an absolute shared path or copy the result back with `scp`.
 
-## If a connection fails
-
-- Check `status` and the panel's **Agents** tab. SSH, the signed-in desktop and Cua are separate checks. An operation or outside maintenance can temporarily take the guest offline.
-- On Omarchy, `omarchy-vm status --json` shows QEMU state. `omarchy-vm view --spice` can show a guest still booting. Inspect a changed SSH host key at the guest console before changing its pin.
-- On Windows, SSH can work while the interactive session is locked or disconnected. Use the panel's console handoff for an authorized disconnected session or ask the user to unlock it. The Aside browser bridge is separate.
-- Backups, restores and resource changes have their own controls and confirmations in Omachines. Use the existing lifecycle and authorization paths.
+If blocked, check SSH, desktop and Cua separately in the Agents tab. Check Omarchy boot with `omarchy-vm status --json`. Verify changed SSH host keys at the guest console before updating pins. Windows SSH may work while the desktop is locked or disconnected. Use authorized console handoff for a disconnected session or ask the user to unlock it.
